@@ -1,0 +1,8 @@
+.env
+*.sqlite*
+__pycache__/
+.venv/
+.codex/
+data/
+*.pem
+generated_images/
