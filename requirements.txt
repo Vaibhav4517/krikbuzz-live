@@ -1,0 +1,4 @@
+aiohttp==3.14.5
+redis>=5,<8
+pywebpush>=2,<3
+python-dotenv>=1,<2

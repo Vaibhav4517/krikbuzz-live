@@ -1,0 +1,24 @@
+x-worker: &worker
+  build: .
+  environment:
+    DATABASE: /data/match.sqlite
+    REDIS_URL: redis://redis:6379/0
+    LLM_API_KEY: ${LLM_API_KEY:-}
+    LLM_URL: ${LLM_URL:-https://api.groq.com/openai/v1/chat/completions}
+    LLM_MODEL: ${LLM_MODEL:-llama-3.1-8b-instant}
+  volumes:
+    - scores:/data
+  depends_on:
+    - redis
+  restart: unless-stopped
+services:
+  redis:
+    image: redis:7-alpine
+  first:
+    <<: *worker
+    ports: ["127.0.0.1:8000:8000"]
+  second:
+    <<: *worker
+    ports: ["127.0.0.1:8001:8000"]
+volumes:
+  scores:
