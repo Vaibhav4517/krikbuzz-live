@@ -6,7 +6,7 @@
 2. In cricket.py, deliver updates the batting pair, runs, wickets, extras and legal ball count. Example: a wide at 4.5 adds one run, leaves the score at 4.5 and locks the same over. The next legal ball brings it to 5.0. Run rate is six times runs divided by legal balls, or zero before the first legal ball. This simulator models bowled wickets, one-run wides and no-balls, free hits and bat runs. It omits byes, run-outs, rain rules and super overs.
 3. One transaction saves the delivery, its complete score snapshot, an ordered event and any prediction results. At 120 legal balls, ten wickets or a successful chase, close the innings. The next delivery starts a new innings or a new game. Sequence numbers keep increasing across resets.
 4. server.py wakes the hub and starts asynchronous commentary and notification tasks. Each fan has a separate outbound queue. public/app.js checks sequence continuity, updates the score and saves the latest ball locally.
-5. The browser shows the most recent 36 deliveries filtered to the current innings. The REST endpoint retains the full history. The service worker caches the app shell, and the offline scorecard renders the last local snapshot. First visit requires a network connection.
+5. The snapshot includes 36 recent deliveries and compact records for the rest of this game. public/score.js reads these in chronological order. It groups the runs and legal balls by bowler, counts boundaries, and resets the partnership after each wicket. public/app.js caches the last full score and the compact game history. The service worker caches the app shell. First visit requires a network connection.
 
 ## Contract and acceptance checks
 
@@ -23,7 +23,7 @@
 | M6 | POST /api/matches/demo/ask with question | Returns answer and snapshot sequence. Try “Who is the top scorer?” and “What is tomorrow’s weather?” |
 | M7 | Resize, disconnect, refresh, tab through controls | Check scorecard, accessible labels, focus, status and recovery. Browser test supplied. |
 | G1 | Open two Compose ports | Same sequence and chat on both. Redis signals both workers. |
-| G2 | Wait for end of innings | Three stored highlights ordered by a model-selected lead when enabled |
+| G2 | Wait for end of innings | The model selects and orders three verified highlights when enabled |
 | Bonus | Subscribe via bell, load offline and use microphone | Requires browser permissions and VAPID for push. Voice depends on browser support. |
 
 ## Review questions
@@ -32,9 +32,11 @@
 
 Suppose the fan has 40 and the latest delivery is 44. The server captures 44 and an event log watermark under one transaction, registers the queue, then sends 41 through 44 from the balls table. A new delivery 45 waits in that queue. A single writer drains it after replay. Separate sequence and event IDs matter because a chat also advances the event log. The client ignores duplicates and reconnects on a gap. If a slow consumer fills 256 slots, it is disconnected so other fans can continue. Only ball replay is guaranteed. The snapshot refreshes recent chat and standings.
 
+During a reconnect the client displays the refreshed snapshot but keeps its previous socket cursor. It checks the replay one sequence at a time without rolling the displayed score backwards. On a fresh page load the snapshot supplies the starting cursor. The optional eventId from that snapshot lets the server queue chat and standings changes during the HTTP-to-WebSocket handoff, within the retained event history.
+
 **How does the AI stay grounded?**
 
-The server reads a stored snapshot. The model labels a question, and Python inserts the actual statistic. The top scorer is the current innings leader, with ties resolved by batting order. There is no model-generated SQL. Unsupported labels are rejected. An intent classifier can still misunderstand a question. The guardrail prevents new numerical values but cannot guarantee relevance. Commentary starts with a factual line and accepts a generated replacement only if it passes a restricted grammar. The provider cannot insert a number or new player. Three summary facts are computed locally. Moderation applies a basic local screen before invoking the model. A provider failure with a configured key blocks uncertain messages.
+The server reads a stored snapshot. A full-question pattern must match a supported request. A valid model label must agree with the matched intent. If the provider fails or sends an invalid label, the matched local intent supplies the fallback. Python formats every numerical answer. The top scorer is the current innings leader, with ties resolved by batting order. Unusual wording may be refused. Commentary starts with a factual line and accepts a generated replacement only if the batter, bowler and play placeholders pass a restricted grammar. The model can select three ordered highlights from facts computed locally. Moderation applies a basic local screen before invoking the model. A provider failure with a configured key blocks uncertain messages.
 
 **What breaks at 100,000 fans?**
 

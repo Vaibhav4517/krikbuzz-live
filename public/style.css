@@ -17,6 +17,7 @@ header{background:white;border-bottom:1px solid var(--edge)}
 nav{margin:auto;gap:36px;height:100%;font-size:14px;color:var(--muted)}
 nav a:first-child{height:100%;color:var(--blue);border-bottom:3px solid}
 #bell{width:39px;height:39px;border:1px solid var(--edge);border-radius:50%}
+#bell[aria-pressed=true]{color:var(--blue);background:#e9f0ff;border-color:#b3cafe}
 .primary{background:var(--blue);color:white;border-radius:10px;padding:10px 22px;font-size:14px}
 .primary:hover{background:#103eb9;color:white}
 .crumb{gap:12px;font-size:13px;font-weight:600;height:62px}
@@ -28,8 +29,18 @@ nav a:first-child{height:100%;color:var(--blue);border-bottom:3px solid}
 #status{padding:4px 10px;border-radius:7px;font-size:11px;letter-spacing:.7px;font-weight:800;text-transform:uppercase;background:#49566b;color:white}
 #status.live{background:#e32044}
 #status:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:white;margin-right:6px}
-h1{font-size:16px;margin:15px 0 5px;font-weight:500;color:#e1ebff}
-h1 small{margin:0 3px}
+h1{font-size:15px;font-weight:600;color:white}
+#game{border-left:1px solid #ffffff55;padding-left:12px}
+#score{margin-top:19px}
+#situation span{margin-left:15px;color:#fff}
+#account{display:block;max-width:145px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#content{overflow-wrap:anywhere}
+#logout{display:block;color:#b81038}
+#login input{display:block;margin-top:4px}
+#error{color:#b81038}
+#stand{margin-left:auto;color:var(--muted)}
+#stand b{color:#13213f;margin-left:6px}
+#mobileStand{display:none}
 .team{gap:14px;min-height:43px;font-size:21px;font-weight:700}
 .flag{width:39px;height:26px;border-radius:4px;overflow:hidden;box-shadow:0 0 0 1px #fff3}
 .team strong{font-size:39px;letter-spacing:-1.5px;min-width:90px;line-height:1.35}
@@ -45,9 +56,10 @@ h1 small{margin:0 3px}
 .d4{background:#dcf8ed;color:#087451}
 .d6{background:#eee5ff;color:#7338d6}
 .dW{background:#ffe2e8;color:#c21940}
-#total{margin-left:auto;color:var(--muted)}
+#total{color:var(--muted);white-space:nowrap;font-weight:500}
+.left{min-width:0}
 .layout{display:grid;grid-template-columns:1.75fr 1fr;gap:22px;margin:22px 0 60px;align-items:start}
-aside{display:grid;gap:18px;min-width:0}
+aside{display:grid;gap:18px;min-width:0;position:sticky;top:14px}
 .tabs{display:flex;gap:26px;padding:0 24px;border-bottom:1px solid var(--edge)}
 .tabs button{height:58px;font-size:14px;color:var(--muted);border-bottom:3px solid transparent}
 .tabs [aria-pressed=true]{color:var(--blue);border-color:currentColor}
@@ -56,7 +68,7 @@ aside{display:grid;gap:18px;min-width:0}
 .delivery .dot{border-radius:10px;height:40px;width:40px;font-size:16px}
 .delivery p{margin-top:3px}
 .delivery:first-child{background:#f7faff}
-#predict,#ask,#recap,#card,#chat{padding:21px 23px}
+#predict,#ask,#recap,#chat{padding:21px 23px}
 h2{font-size:18px;gap:9px;letter-spacing:-.4px}
 h2 svg,#ranking,#ask button{color:var(--blue)}
 .row{justify-content:space-between;gap:6px}
@@ -65,7 +77,8 @@ h2 svg,#ranking,#ask button{color:var(--blue)}
 #predict p,#ask p{margin:12px 0;font-size:14px}
 .choices{gap:10px}
 .choices button{flex:1;border:1px solid #c6d7fd;background:#f2f6ff;color:#174dcc;padding:11px 0;border-radius:10px;font-size:16px}
-.choices button:hover,.choices .picked{color:white;background:var(--blue);opacity:1}
+.choices button:hover:enabled{border-color:var(--blue);background:#e0ebff}
+.choices .picked{color:white;background:var(--blue);opacity:1}
 #points{margin-top:12px;font-size:12px;color:var(--muted)}
 #chat,#ask{height:245px;overflow:auto;font-size:14px}
 #chat article{margin-bottom:14px;overflow-wrap:anywhere}
@@ -88,11 +101,47 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 td,th{padding:10px 4px;border-bottom:1px solid var(--edge);text-align:right}
 td:first-child,th:first-child{text-align:left}
 #recap li{padding:8px 0}
+html{scroll-padding-top:12px;scroll-padding-bottom:84px}
+#players table,.innings table{table-layout:fixed;font-variant-numeric:tabular-nums}
+#players :is(td,th),.innings :is(td,th){padding:9px 14px 9px 0;width:11%}
+#players th,.innings th{font-size:12px;background:#f4f7fc;color:#566882;font-weight:600}
+#players :is(td,th):first-child,.innings :is(td,th):first-child{width:41%;padding-left:24px}
+#players :is(td,th):last-child,.innings :is(td,th):last-child{width:15%;padding-right:24px}
+#players td:first-child,.innings td:first-child{color:#194ea4}
+.striker{color:#09845c;font-weight:900}
+.innings td small{display:block;color:var(--muted)}
+.innings h2{background:#112a53;color:white;padding:14px 22px;justify-content:space-between;font-size:16px}
+.innings p{padding:12px 22px;font-size:14px;border-bottom:1px solid var(--edge)}
+.innings p b{margin-right:8px;color:#152546}
+.feedHead{padding:16px 23px}
+.feedHead h2{font-size:17px}
+select{font:inherit;font-size:13px;color:var(--muted);background:white;border:1px solid #ccd6e5;border-radius:8px;padding:8px;cursor:pointer}
+#timeline{max-height:680px;overflow:auto;scrollbar-width:thin}
+.end{padding:9px 23px;background:#edf2fa;font-size:13px;display:flex;justify-content:space-between}
+.emptyFeed{padding:18px 23px}
+.quiet{text-align:center;margin:65px auto}
+.quiet p{margin-top:5px}
+#chat .quiet strong{color:#122442}
+.overRow{padding:15px 23px;border-bottom:1px solid var(--edge);font-size:14px}
+.overRow .row+.row{margin-top:10px;color:var(--muted)}
+.overRow b{flex:none}
+.balls{display:flex;gap:7px;flex-wrap:wrap}
+.chart{display:flex;gap:1%;padding:22px;align-items:flex-end;background:#f7faff;border-bottom:1px solid var(--edge)}
+.chart div{font-size:12px;text-align:center;color:var(--muted);width:4%}
+.chart b{color:#182d55}
+.chart i{display:block;min-height:2px;background:#3372f5;border-radius:4px 4px 0 0;margin:5px auto;width:90%}
+.chart div:last-child i{background:#09845c}
+@media(max-width:1050px){
+#matchTabs{justify-content:space-between;gap:6px;padding:0 14px}
+#matchTabs button{font-size:13px;gap:4px}
+#matchTabs svg{width:16px}
+}
 @media(max-width:950px){
 .layout{grid-template-columns:1.3fr 1fr;gap:12px}
 .tabs{gap:14px;padding:0 14px}
 .tabs button{font-size:13px}
 nav{gap:15px}
+#matchTabs svg{display:none}
 #predict{padding:16px}
 }
 @media(max-width:800px){
@@ -102,7 +151,34 @@ nav{display:none}
 .left,aside{display:contents}
 .left section,#social,#predict{width:100%}
 #predict{order:-1}
-#feed{max-height:390px;overflow:auto}
+#timeline{max-height:410px}
+#stand{display:none}
+#mobileStand:not(:empty){display:block;padding:10px 12px;font-size:12px;border-bottom:1px solid var(--edge);color:var(--muted)}
+#total{margin-left:auto}
+#account{max-width:94px}
+#game{padding-left:8px;font-size:11px}
+.meta{gap:8px}
+h1{font-size:13px}
+#status{font-size:10px;padding:4px 7px}
+#score{margin-top:13px}
+#situation span{margin:4px 0 0;display:block;font-size:12px}
+#matchTabs{padding:0 12px}
+#players :is(td,th),.innings :is(td,th){padding-right:6px;font-size:12px}
+#players :is(td,th):first-child,.innings :is(td,th):first-child{padding-left:12px;width:37%}
+#players :is(td,th):last-child,.innings :is(td,th):last-child{padding-right:12px;width:19%}
+.feedHead,.overRow,.innings h2,.innings p{padding:12px 14px}
+.overRow{font-size:13px}
+.chart{padding:12px}
+.chart div{font-size:10px}
+.mobile a{flex-direction:column;gap:3px;flex:1}
+.mobile svg{width:20px;height:20px}
+#toast{font-size:13px}
+@media(max-width:480px){
+#matchTabs button{font-size:12px}
+#game{font-size:0;padding:0;border:0}
+#game:before{content:"T20 demo";font-size:11px}
+#matchTabs{padding:0 10px}
+}
 .bar{gap:10px;height:62px}
 .brand{font-size:21px;gap:6px}
 .brand img{width:31px;height:31px}
@@ -129,11 +205,15 @@ h2{font-size:16px}
 #situation{font-size:13px}
 input{font-size:16px}
 }
-@media(max-width:370px){.tabs svg,.brand b,#ranking svg{display:none}.strip{gap:5px}.dot{width:22px;height:22px}#ranking{font-size:11px}}
+@media(max-width:370px){.tabs svg,.brand b,#ranking svg{display:none}.strip{gap:5px}
+#matchTabs button{font-size:11px}
+#game{display:none}
+#account{max-width:77px}
+.meta{gap:5px}.dot{width:22px;height:22px}#ranking{font-size:11px}}
 .mobile{display:none}
 @media(max-width:800px){
 .mobile{height:auto;display:flex;position:fixed;bottom:0;left:0;right:0;justify-content:space-around;padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:white;border-top:1px solid var(--edge);font-size:13px;color:var(--blue);z-index:2}
 .mobile a:first-child{border:0}
-#toast{bottom:70px}
+#toast{bottom:82px}
 .layout{margin-bottom:90px}
 }

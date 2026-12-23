@@ -22,7 +22,13 @@ with tempfile.TemporaryDirectory() as directory, sync_playwright() as p:
         page.screenshot(path="data/desktop.png")
         for w in [320,375,768,820]:
             page.set_viewport_size(dict(width=w,height=844))
-            assert page.evaluate("document.body.scrollWidth<=innerWidth"),w
+            for view in ["card","overs","recap","feed"]:
+                page.click("[data-tab="+view+"]")
+                assert page.evaluate("document.body.scrollWidth<=innerWidth"),(w,view)
+        assert "Bowler" in page.inner_text("#players")
+        page.select_option("#filter","wicket")
+        assert not page.locator("#timeline .delivery:not(:has(.dW))").count()
+        page.select_option("#filter","all")
         page.set_viewport_size(dict(width=375,height=844))
         page.screenshot(path="data/phone.png")
         page.click("#account")
@@ -34,6 +40,9 @@ with tempfile.TemporaryDirectory() as directory, sync_playwright() as p:
         page.wait_for_selector("#modal",state="hidden")
         page.click(".choices button")
         page.wait_for_selector(".picked")
+        page.click("#ranking")
+        page.wait_for_selector("#content h3")
+        page.click("#close")
         page.fill("#message","Go India!")
         page.click("[aria-label=Send]")
         page.wait_for_selector("#chat article")
@@ -45,6 +54,9 @@ with tempfile.TemporaryDirectory() as directory, sync_playwright() as p:
         page.reload()
         page.click("[data-tab=card]")
         assert "Extras" in page.inner_text("#card")
+        assert "Bowler" in page.inner_text("#card")
+        page.context.set_offline(False)
+        page.wait_for_selector(".live")
         assert not errors,errors
         print("UI and offline smoke test passed")
         browser.close()

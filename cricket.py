@@ -6,6 +6,9 @@ TEAMS = {
     "AUS": ["T. Head","M. Marsh","J. Inglis","G. Maxwell","T. David","M. Stoinis","M. Wade","P. Cummins","M. Starc","A. Zampa","J. Hazlewood"]
 }
 BUCKETS = ["0-5","6-10","11+"]
+# Five bowlers per side, four overs each. Maxwell takes the spin overs
+# for Australia so the wicketkeeper stays behind the stumps.
+BOWLERS = {"IND": [10,9,8,7,6], "AUS": [10,8,7,9,3]}
 OUTCOMES = [0]*11 + [1]*13 + [2]*4 + [3] + [4]*5 + [6]*2 + ["W"]*2 + ["Wd","Nb"]
 
 
@@ -36,11 +39,12 @@ def deliver(s, seq, outcome=None):
         s = start(s["game"],s) if s["innings"]==1 else start(s["game"]+1)
     over, ball = divmod(s["legalBalls"],6)
     batter = s["batters"][s["strike"]]
-    bowler = TEAMS["IND" if s["innings"]==2 else "AUS"][10-over%5]
+    fielding = "IND" if s["innings"]==2 else "AUS"
+    bowler = TEAMS[fielding][BOWLERS[fielding][over%5]]
     if outcome is None:
         outcome = random.choice(OUTCOMES)
-        if s.get("freeHit") and outcome=="W":
-            outcome = 0
+    if s.get("freeHit") and outcome=="W":
+        outcome = 0
     legal = outcome not in ("Wd","Nb")
     runs = (0 if outcome=="W" else outcome) if legal else 1
     if legal:

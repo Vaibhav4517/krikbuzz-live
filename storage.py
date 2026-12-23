@@ -3,7 +3,7 @@ import os
 import sqlite3
 import time
 from contextlib import contextmanager
-from cricket import deliver, start, points
+from cricket import BUCKETS, deliver, start, points
 from intelligence import lines
 
 db = sqlite3.connect(os.getenv("DATABASE","match.sqlite"),isolation_level=None)
@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS attempts(uid INT,created REAL);
 CREATE TABLE IF NOT EXISTS highlights(game INT, innings INT,data TEXT,PRIMARY KEY(game,innings));
 CREATE TABLE IF NOT EXISTS subscriptions(endpoint TEXT PRIMARY KEY,data TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,data TEXT);
+CREATE INDEX IF NOT EXISTS pending_over ON bets(game,innings,over) WHERE points IS NULL;
 """)
 
 
@@ -45,6 +46,17 @@ def latest():
     return json.loads(row[0]) if row else None
 
 
+def game_history(game, before):
+    """Scan only the current game, newest first. Avoid repeating score snapshots."""
+    events = []
+    for row in db.execute("SELECT data FROM balls WHERE seq < ? ORDER BY seq DESC",(before,)):
+        b = json.loads(row[0])
+        if b["game"] != game:
+            break
+        events.append({k:v for k,v in b.items() if k not in ("score","next","deliveries")})
+    return events
+
+
 def stream(message):
     db.execute("INSERT INTO events(data) VALUES(?)",(json.dumps(message),))
 
@@ -67,9 +79,10 @@ def tick(force=False):
         stream(b)
         if b["closed"]:
             key = b["game"],b["innings"],b["over"]
-            for row in db.execute("SELECT uid,bucket FROM bets WHERE (game,innings,over)=(?,?,?)",key).fetchall():
-                db.execute("UPDATE bets SET points=? WHERE (uid,game,innings,over)=(?,?,?,?)",
-                           (points(row["bucket"],b["overRuns"]),row["uid"],*key))
+            for bucket in BUCKETS:
+                db.execute("""UPDATE bets SET points=? WHERE (game,innings,over)=(?,?,?)
+                              AND bucket=? AND points IS NULL""",
+                           (points(bucket,b["overRuns"]),*key,bucket))
             stream(dict(type="leaderboard",leaderboard=board()))
         if b["seq"]%100==0:
             db.execute("DELETE FROM events WHERE id < (SELECT max(id)-2000 FROM events)")

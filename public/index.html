@@ -8,37 +8,44 @@
 <link rel="icon" href="/icon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/style.css">
+<script defer src="/score.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
 <header><div class="wrap bar">
-<a class="brand" href="/"><img src="/icon.svg" alt="" width="36" height="36">Krikbuzz <b>LIVE</b></a>
-<nav aria-label="Match navigation"><a href="#match">Match centre</a><a href="#predict">Predictions</a><button id="leaders">Leaderboard</button></nav>
+<a class="brand" href="#match"><img src="/icon.svg" alt="" width="36" height="36">Krikbuzz <b>LIVE</b></a>
+<nav aria-label="Match navigation"><a href="#match">Match centre</a><a href="#predict">Predictions</a><button id="leaders">Leaderboard</button><a href="#social" id="navChat">Fan chat</a></nav>
 <button id="bell" aria-label="Wicket notifications" title="Wicket notifications" data-icon="bell"></button>
 <button class="primary" id="account">Sign in</button>
 </div></header>
 <main class="wrap" id="match">
 <div class="crumb"><span>Cricket</span> <span>›</span> <span>T20 International</span> <span>›</span> IND vs AUS
-<button id="share" data-icon="share">Share</button></div>
+<button id="share" data-icon="share" aria-label="Share match">Share</button></div>
 <section class="card hero" aria-label="Live match">
 <div class="scene">
-<div class="meta"><span id="status" role="status">Connecting</span> T20 • Demo match <span id="game"></span></div>
-<h1>India <small>vs</small> Australia</h1>
-<div id="score" aria-live="polite">Loading score…</div>
+<div class="meta"><span id="status" role="status">Connecting</span> <h1>India vs Australia</h1><span id="game">T20 demo</span></div>
+<div id="score" aria-live="polite" aria-atomic="true">Loading score…</div>
 <div id="situation"></div>
 </div>
-<div class="strip"><strong id="over">This over</strong><div id="dots"></div><b id="total"></b></div>
+<div class="strip"><strong id="over">This over</strong><div id="dots" aria-label="Deliveries"></div><b id="total"></b><div id="stand"></div></div>
 </section>
 <div class="layout">
 <div class="left">
 <section class="card">
-<div class="tabs" id="matchTabs">
+<div class="tabs" id="matchTabs" role="group" aria-label="Match views">
 <button data-tab="feed" aria-pressed="true" data-icon="radio">Commentary</button>
-<button data-tab="card" data-icon="list">Scorecard</button>
-<button data-tab="recap" data-icon="stars">Highlights</button>
+<button data-tab="card" data-icon="list" aria-pressed="false">Scorecard</button>
+<button data-tab="overs" data-icon="chart" aria-pressed="false">Overs</button>
+<button data-tab="recap" data-icon="stars" aria-pressed="false">Highlights</button>
 </div>
-<div id="feed">Waiting for the first ball…</div>
+<div id="feed">
+<div id="players"></div>
+<div id="mobileStand"></div>
+<div class="row feedHead"><h2>Ball by ball</h2><select aria-label="Filter commentary" id="filter"><option value="all">All balls</option><option value="boundary">Boundaries</option><option value="wicket">Wickets</option><option value="extra">Extras</option></select></div>
+<div id="timeline">Waiting for the first ball…</div>
+</div>
 <div id="card" hidden></div>
+<div id="overs" hidden></div>
 <div id="recap" hidden></div>
 </section>
 </div>
@@ -46,19 +53,19 @@
 <section class="card" id="predict">
 <div class="row"><h2 data-icon="target">Predict the over</h2><button id="ranking" data-icon="cup">Leaderboard</button></div>
 <p id="prompt">Waiting for the next over…</p>
-<div class="choices"><button>0-5</button><button>6-10</button><button>11+</button></div>
+<div class="choices"><button disabled>0-5</button><button disabled>6-10</button><button disabled>11+</button></div>
 <div id="points" role="status">10 pts for exact · 3 pts for adjacent</div>
 </section>
 <section class="card" id="social">
-<div class="tabs" id="chatTabs"><button data-tab="chat" data-icon="chat" aria-pressed="true">Fan chat</button><button data-tab="ask" data-icon="stars">Ask the match</button></div>
-<div id="chat" role="log"></div>
-<div id="ask" hidden><strong>Ask about this innings</strong><p>Answers use recorded deliveries.</p>
-<button>Who is the top scorer?</button><button>What is the run rate?</button><div id="answer" aria-live="polite"></div></div>
+<div class="tabs" id="chatTabs" role="group" aria-label="Fan zone"><button data-tab="chat" data-icon="chat" aria-pressed="true">Fan chat</button><button data-tab="ask" data-icon="stars" aria-pressed="false">Ask the match</button></div>
+<div id="chat" role="log" aria-label="Fan messages" aria-relevant="additions"></div>
+<div id="ask" hidden><strong>Ask about this innings</strong><p id="source">Answers use recorded deliveries.</p>
+<button>Who is the top scorer?</button><button>What is the run rate?</button><button>Who is on strike?</button><button>What happened on the last ball?</button><div id="answer" aria-live="polite"></div></div>
 <form id="compose"><input id="message" aria-label="Chat message or match question" placeholder="Send a message…" maxlength="280" required><button type="button" id="mic" data-icon="mic" aria-label="Ask by voice" hidden></button><button class="primary" aria-label="Send" data-icon="send"></button></form>
 </section>
 </aside></div>
 </main>
-<nav class="mobile" aria-label="Quick links"><a href="#match">Match</a><a href="#predict">Predict</a><a href="#social" id="goChat">Fan chat</a><a href="#social" id="goAsk">Ask AI</a></nav>
-<dialog id="modal"><button aria-label="Close" id="close">×</button><div id="content"></div></dialog>
+<nav class="mobile" aria-label="Quick links"><a href="#match" data-icon="radio">Match</a><a href="#predict" data-icon="target">Predict</a><a href="#social" id="goChat" data-icon="chat">Fan chat</a><a href="#social" id="goAsk" data-icon="stars">Ask AI</a></nav>
+<dialog id="modal" aria-labelledby="dialogTitle"><button aria-label="Close" id="close">×</button><div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

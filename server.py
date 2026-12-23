@@ -16,7 +16,7 @@ if __name__=="__main__":
 import intelligence as ai
 import push
 from cricket import BUCKETS
-from storage import db, one, latest, stream, transaction, tick, board
+from storage import db, one, latest, stream, transaction, tick, board, game_history
 
 BODY = web.RequestKey("body",dict) if hasattr(web,"RequestKey") else "body"
 routes = web.RouteTableDef()
@@ -131,8 +131,8 @@ async def lifecycle(app):
         await redis.aclose()
 
 
-def since(req):
-    value = int(req.query.get("since","0"))
+def since(req, name="since"):
+    value = int(req.query.get(name,"0"))
     if not 0<=value<2**63:
         raise ValueError()
     return value
@@ -154,6 +154,7 @@ async def send_ordered(ws,queue,cursor,end):
 @routes.get("/ws")
 async def socket(req):
     cursor = since(req)
+    snapshot_id = since(req, "eventId") if "eventId" in req.query else None
     if cursor>latest()["seq"]:
         raise web.HTTPBadRequest(text="Cursor is ahead of the match.")
     if req.query.get("matchId")!="demo":
@@ -163,7 +164,21 @@ async def socket(req):
     queue = asyncio.Queue(256)
     with transaction():
         end = latest()["seq"]
-        clients[ws] = watermark(),queue
+        boundary = watermark()
+        # Chat and standings can change between the HTTP snapshot and upgrade.
+        # Balls have their own durable replay below, so never enqueue them twice.
+        if snapshot_id is not None:
+            for row in db.execute("SELECT data FROM events WHERE id>? AND id<=? ORDER BY id",
+                                  (snapshot_id,boundary)):
+                if json.loads(row[0])["type"] != "ball":
+                    if queue.full():
+                        break
+                    queue.put_nowait(row[0])
+        if not queue.full():
+            clients[ws] = boundary,queue
+    if queue.full():
+        await ws.close(code=1013)
+        return ws
     sender = asyncio.create_task(send_ordered(ws,queue,cursor,end))
     sender.add_done_callback(lambda _: None if ws.closed else spawn(ws.close()))
     try:
@@ -287,12 +302,18 @@ async def leaders(req):
 
 @routes.get(BASE+"snapshot")
 async def snapshot(req):
-    with transaction():
+    # One read snapshot ties the game history and side panels to the same watermark.
+    with db:
+        db.execute("BEGIN")
+        event_id = watermark()
         recent = [json.loads(r[0]) for r in db.execute("SELECT data FROM balls ORDER BY seq DESC LIMIT 36")]
+        history = game_history(recent[0]["game"],recent[-1]["seq"])
         chat = [dict(r) for r in db.execute("SELECT c.id,name,text,created FROM chat c JOIN users u ON uid=u.id ORDER BY c.id DESC LIMIT 50")]
         recap = one("SELECT data FROM highlights ORDER BY game DESC,innings DESC LIMIT 1")
-        return reply(dict(balls=recent,chat=chat[::-1],leaderboard=board(),summary=json.loads(recap[0]) if recap else None,
-                          pushKey=push.PUBLIC if push.PRIVATE and push.CONTACT else "",ai=bool(ai.KEY)))
+        leaders = board()
+    return reply(dict(balls=recent,history=history,eventId=event_id,chat=chat[::-1],leaderboard=leaders,
+                      summary=json.loads(recap[0]) if recap else None,
+                      pushKey=push.PUBLIC if push.PRIVATE and push.CONTACT else "",ai=bool(ai.KEY)))
 
 
 @routes.post(BASE+"predictions")
@@ -343,7 +364,7 @@ async def chat(req):
 async def ask(req):
     question = field(req,"question",240)
     b = latest()
-    return reply(dict(answer=await ai.answer(question,b["score"]),seq=b["seq"]))
+    return reply(dict(answer=await ai.answer(question,b["score"],b),seq=b["seq"]))
 
 
 @routes.post(BASE+"push")
@@ -374,4 +395,4 @@ app.on_shutdown.append(shutdown)
 app.add_routes(routes)
 app.router.add_static("/","public")
 if __name__=="__main__":
-    web.run_app(app,port=int(os.getenv("PORT","8000")))
+    web.run_app(app,host=os.getenv("HOST","0.0.0.0"),port=int(os.getenv("PORT","8000")))
