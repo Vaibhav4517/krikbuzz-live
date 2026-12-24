@@ -8,7 +8,9 @@ import time
 from playwright.sync_api import sync_playwright
 
 with tempfile.TemporaryDirectory() as directory, sync_playwright() as p:
-    proc=subprocess.Popen([sys.executable,"server.py"],env=dict(os.environ,DATABASE=directory+"/match.sqlite",PORT="9123",LLM_API_KEY="",REDIS_URL="",VAPID_PRIVATE_KEY=""))
+    proc=subprocess.Popen([sys.executable,"-m","backend.server"],env=dict(os.environ,
+        DATABASE=directory+"/match.sqlite",HOST="127.0.0.1",PORT="9123",MONGODB_URI="",
+        GEMINI_API_KEY="",LLM_API_KEY="",REDIS_URL="",VAPID_PRIVATE_KEY=""))
     try:
         os.makedirs("data",exist_ok=True)
         browser=p.chromium.launch(executable_path=os.getenv("CHROMIUM"))

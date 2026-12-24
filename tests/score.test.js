@@ -1,7 +1,7 @@
-// Run with node --test score.test.js. No browser or server required.
+// Run with node --test tests/score.test.js. No browser or server required.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const {inningsStats, oversText} = require('./public/score.js')
+const {inningsStats, oversText} = require('../frontend/score.js')
 
 test('legal balls, maidens, extras, boundaries and partnerships', () => {
   const score = {game:3, innings:2, runs:12, wickets:1, legalBalls:9}

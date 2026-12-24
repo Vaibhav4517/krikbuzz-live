@@ -2,18 +2,32 @@ x-worker: &worker
   build: .
   environment:
     DATABASE: /data/match.sqlite
+    MONGODB_URI: ${MONGODB_URI:-}
+    MONGODB_DB: ${MONGODB_DB:-krikbuzz_live}
     REDIS_URL: redis://redis:6379/0
+    REDIS_CHANNEL: ${REDIS_CHANNEL:-krikbuzz:demo}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
     LLM_API_KEY: ${LLM_API_KEY:-}
     LLM_URL: ${LLM_URL:-https://api.groq.com/openai/v1/chat/completions}
     LLM_MODEL: ${LLM_MODEL:-llama-3.1-8b-instant}
   volumes:
     - scores:/data
   depends_on:
-    - redis
+    redis:
+      condition: service_healthy
   restart: unless-stopped
 services:
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
   first:
     <<: *worker
     ports: ["127.0.0.1:8000:8000"]

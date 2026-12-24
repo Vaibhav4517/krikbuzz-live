@@ -1,5 +1,7 @@
 *
-!requirements.txt
-!*.py
-!public/
-!public/**
+!backend/
+backend/**
+!backend/requirements.txt
+!backend/*.py
+!frontend/
+!frontend/**

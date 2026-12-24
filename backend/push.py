@@ -1,8 +1,7 @@
 import asyncio
-import json
 import os
 from urllib.parse import urlsplit
-from storage import db
+from .database import call, store
 
 PUBLIC = os.getenv("VAPID_PUBLIC_KEY","")
 PRIVATE = os.getenv("VAPID_PRIVATE_KEY")
@@ -22,12 +21,12 @@ async def notify(ball):
     if not (PRIVATE and CONTACT and ball["wicket"]):
         return
     from pywebpush import webpush, WebPushException
-    for row in db.execute("SELECT * FROM subscriptions").fetchall():
+    for sub in await call(store.subscriptions):
         try:
-            await asyncio.to_thread(webpush,subscription_info=json.loads(row["data"]),
+            await asyncio.to_thread(webpush,subscription_info=sub,
                 data=ball["commentary"],vapid_private_key=PRIVATE,vapid_claims={"sub":CONTACT},timeout=5)
         except WebPushException as e:
             if getattr(e.response,"status_code",None) in (404,410):
-                db.execute("DELETE FROM subscriptions WHERE endpoint=?",(row["endpoint"],))
+                await call(store.unsubscribe,sub["endpoint"])
         except Exception as e:
             print("Push failed",type(e).__name__)
