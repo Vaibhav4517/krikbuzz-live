@@ -87,6 +87,13 @@ h2 svg,#ranking,#ask button{color:var(--blue)}
 #chat article:nth-child(even) strong{color:#7c3cbe}
 #ask button{font-size:13px;background:#edf4ff;border-radius:15px;padding:6px 10px;margin:3px 0}
 #answer{margin-top:12px}
+#saved,.offlineTools,#voiceStatus{font-size:13px;padding:12px 18px;color:#194985;background:#edf4ff}
+#saved{margin-bottom:12px;border-radius:10px;color:#714008;background:#fff2d7}
+#install{flex:none;color:var(--blue);padding:6px 0}
+#question:not(:empty){margin-top:14px;font-weight:650;overflow-wrap:anywhere}
+#mic{color:var(--blue);background:#edf4ff;border-radius:50%}
+#mic[aria-pressed=true]{background:#c6173c;color:white}
+#voiceStatus{overflow-wrap:anywhere}
 form{gap:8px;padding:13px;border-top:1px solid var(--edge)}
 #compose button{width:42px;height:42px;padding:0;flex:none}
 input{width:100%;min-width:0;background:#f5f7fb;border:1px solid var(--edge);border-radius:10px;padding:11px;font-size:14px}

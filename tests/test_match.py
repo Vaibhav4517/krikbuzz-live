@@ -1,5 +1,6 @@
 """Run with python -m unittest -v. Tests own a temporary database."""
 import asyncio
+import base64
 import json
 import os
 import tempfile
@@ -8,6 +9,8 @@ import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 from aiohttp.test_utils import AioHTTPTestCase
+from cryptography.hazmat.primitives import serialization
+from py_vapid import Vapid
 
 temp = tempfile.TemporaryDirectory()
 os.environ["DATABASE"] = temp.name+"/test.sqlite"
@@ -15,18 +18,29 @@ for var in ("MONGODB_URI","REDIS_URL","GEMINI_API_KEY","LLM_API_KEY","VAPID_PRIV
     os.environ.pop(var,None)
 if os.getenv("TEST_MONGODB_URI"):
     os.environ["MONGODB_URI"]=os.environ["TEST_MONGODB_URI"]
-    os.environ["MONGODB_DB"]="krikbuzz_test_"+uuid.uuid4().hex
+    test_database="kb_t_"+uuid.uuid4().hex
+    os.environ["MONGODB_DB"]=test_database
 from backend import server, cricket
 from backend import intelligence as ai
 
 
 def tearDownModule():
-    if not server.mongo:
+    if server.mongo:
+        from pymongo import MongoClient
+        with MongoClient(os.environ["TEST_MONGODB_URI"]) as client:
+            client.drop_database(test_database)
+    else:
         server.store.db.close()
     temp.cleanup()
 
 
 class Rules(unittest.TestCase):
+    def test_database_error_hint_omits_provider_detail(self):
+        error=RuntimeError("SSL handshake failed: sensitive-host TLSV1_ALERT_INTERNAL_ERROR")
+        hint=server.database_hint(error)
+        self.assertIn("Atlas IP access list",hint)
+        self.assertNotIn("sensitive-host",hint)
+
     def test_free_hit_and_attack(self):
         s=cricket.start()
         for seq,x in enumerate(["Nb","Wd","W"],1):
@@ -51,6 +65,21 @@ class Rules(unittest.TestCase):
     def test_bucket_boundaries(self):
         for runs,expected in [(0,[10,3,0]),(5,[10,3,0]),(6,[3,10,3]),(10,[3,10,3]),(11,[0,3,10])]:
             self.assertEqual([cricket.points(bucket,runs) for bucket in cricket.BUCKETS],expected)
+
+    def test_locks_on_first_extra_and_resets_at_innings(self):
+        s=cricket.start()
+        for seq in range(1,7):
+            b=cricket.deliver(s,seq,0)
+        self.assertEqual(b["next"]["over"],2)
+        wide=cricket.deliver(s,7,"Wd")
+        self.assertEqual((wide["over"],wide["next"]["over"],s["overs"]),(2,3,"1.0"))
+        for seq in range(8,18):
+            b=cricket.deliver(s,seq,"W")
+        self.assertTrue(b["closed"])
+        self.assertEqual(b["next"],dict(game=1,innings=2,over=1))
+        chase=cricket.deliver(s,18,4)
+        self.assertTrue(chase["closed"])
+        self.assertEqual(chase["next"],dict(game=2,innings=1,over=1))
 
     def test_reset_and_chase(self):
         s=cricket.start()
@@ -88,18 +117,40 @@ class Contract(AioHTTPTestCase):
         for path in ("/.env","/backend/server.py","/tests/test_match.py"):
             self.assertEqual((await get(path)).status,404,path)
         self.assertEqual(await (await get("/api/health")).json(),{"status":"ok"})
+        self.assertEqual((await get(base+"snapshot")).headers["Cache-Control"],"no-store")
+        self.assertEqual((await get("/sw.js")).headers["Cache-Control"],"no-cache")
+        self.assertEqual(await (await get("/api/ready")).json(),{"status":"ready"})
+        with patch.object(server.store,"latest",return_value={"created":time.time()-12}):
+            self.assertEqual((await get("/api/ready")).status,503)
+            self.assertEqual(await (await get("/api/health")).json(),{"status":"ok"})
+        with patch.object(server.store,"latest",side_effect=TimeoutError):
+            self.assertEqual((await get("/api/ready")).status,503)
         self.assertEqual((await (await get("/api/matches")).json())["matches"][0]["id"],"demo")
         account=dict(email="fan@example.org",password="password01",name="Fan",role="admin")
         auth=await (await post("/api/auth/signup",json=account)).json()
         self.assertEqual(auth["user"]["role"],"fan")
+        self.assertNotIn("password",auth["user"])
         self.assertEqual((await post("/api/auth/signup",json=account)).status,409)
+        self.assertEqual((await post("/api/auth/login",json=dict(account,password="wrong-password"))).status,401)
+        revoked={"Authorization":"Bearer "+auth["token"]}
+        self.assertEqual((await post("/api/auth/logout",json={},headers=revoked)).status,200)
+        self.assertEqual((await post(base+"chat",json={"text":"Hi"},headers=revoked)).status,401)
         login=await (await post("/api/auth/login",json=account)).json()
         headers={"Authorization":"Bearer "+login["token"]}
         async def send(path,**data):
             return await post(base+path,json=data,headers=headers)
         self.assertEqual((await send("simulate")).status,403)
         self.assertEqual((await post(base+"simulate",json={})).status,401)
+        await self.wicket_alerts(send)
         self.assertEqual((await send("chat",text="you idiot")).status,422)
+        with patch.object(ai,"KEY","test"),patch.object(ai,"complete",return_value=""):
+            self.assertEqual((await send("chat",text="Great shot!")).status,200)
+            unavailable=await send("chat",text="Please check this message")
+            self.assertEqual(unavailable.status,503)
+            self.assertIn("Retry-After",unavailable.headers)
+            self.assertEqual((await send("chat",text="you idiot")).status,422)
+            answer=await (await send("ask",question="What is the score?")).json()
+            self.assertEqual(answer["source"],"scorecard")
         self.reset_attempts()
         for _ in range(5):
             self.assertEqual((await send("chat",text="Great shot")).status,200)
@@ -109,7 +160,11 @@ class Contract(AioHTTPTestCase):
         self.assertTrue("runs" in leader or leader=="No batter has scored yet.")
         server.store.set_role(account["email"],"admin")
         self.assertEqual((await send("simulate")).status,200)
-        target=server.store.latest()["next"]
+        latest=await server.call(server.store.latest)
+        # The required contract doesn't include the optional game number.
+        target={k:latest["next"][k] for k in ("innings","over")}
+        self.assertEqual((await send("predictions",**target,bucket="12")).status,400)
+        updates=await self.client.ws_connect("/ws?matchId=demo&since="+str(latest["seq"]))
         requests=await asyncio.gather(*(send("predictions",**target,bucket="0-5") for _ in range(2)))
         self.assertEqual(sorted(r.status for r in requests),[200,409])
         with patch.object(cricket.random,"choice",return_value=0):
@@ -118,7 +173,14 @@ class Contract(AioHTTPTestCase):
             self.assertEqual((await send("predictions",**target,bucket="6-10")).status,409)
             while not server.store.latest()["closed"]:
                 await server.advance(True)
-        self.assertEqual((await (await get(base+"leaderboard")).json())["leaderboard"][0]["points"],10)
+        board=(await (await get(base+"leaderboard")).json())["leaderboard"]
+        self.assertEqual(board[0]["points"],10)
+        while True:
+            event=await updates.receive_json(timeout=3)
+            if event["type"]=="leaderboard" and event["leaderboard"]:
+                self.assertEqual(event["leaderboard"],board)
+                break
+        await updates.close()
         seq=server.store.latest()["seq"]
         balls=(await (await get(base+"balls?since="+str(seq-3))).json())["balls"]
         self.assertEqual([b["seq"] for b in balls],list(range(seq-2,seq+1)))
@@ -128,7 +190,47 @@ class Contract(AioHTTPTestCase):
         await ws.close()
         await self.snapshot_and_recovery(send)
         await self.slow_commentary()
-        await self.fanout()
+        # Match production for the timed section. IsolatedAsyncioTestCase
+        # otherwise collects debug tracebacks for all 50 clients and the server.
+        loop=asyncio.get_running_loop()
+        debug=loop.get_debug()
+        loop.set_debug(False)
+        try:
+            await self.fanout()
+        finally:
+            loop.set_debug(debug)
+
+    async def wicket_alerts(self,send):
+        signer=Vapid()
+        signer.generate_keys()
+        public=signer.public_key.public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)
+        key=base64.urlsafe_b64encode(public).decode().rstrip("=")
+        sub=dict(endpoint="https://fcm.googleapis.com/fcm/send/fixture",
+                 keys=dict(p256dh=key,auth=base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip("=")))
+        with patch.multiple(server.push,SIGNER=signer,PUBLIC=key,CONTACT="mailto:fan@example.org"), \
+             patch("pywebpush.requests.post") as transport:
+            self.assertEqual((await send("push",**sub)).status,200)
+            self.assertEqual((await send("push",**sub)).status,200)
+            self.assertEqual((await send("push",**dict(sub,keys={}))).status,400)
+            bad=dict(sub,endpoint="https://fcm.googleapis.com.example.org/send")
+            self.assertEqual((await send("push",**bad)).status,400)
+            self.assertEqual(len(server.store.subscriptions()),1)
+            self.assertEqual((await send("push/unsubscribe",endpoint=sub["endpoint"])).status,200)
+            self.assertFalse(server.store.subscriptions())
+            await send("push",**sub)
+            transport.return_value.status_code=201
+            await server.push.notify(cricket.deliver(cricket.start(),1,6))
+            transport.assert_not_called()
+            wicket=cricket.deliver(cricket.start(),2,"W")
+            await server.push.notify(wicket)
+            transport.assert_called_once()
+            headers={k.lower():v for k,v in transport.call_args.kwargs["headers"].items()}
+            self.assertTrue(headers["authorization"].startswith("vapid "))
+            self.assertEqual(headers["content-encoding"],"aes128gcm")
+            self.assertEqual(headers["ttl"],"60")
+            transport.return_value.status_code=410
+            await server.push.notify(wicket)
+            self.assertFalse(server.store.subscriptions())
 
     async def slow_commentary(self):
         gate=asyncio.Event()
@@ -182,15 +284,20 @@ class Contract(AioHTTPTestCase):
     async def fanout(self):
         seq=server.store.latest()["seq"]
         clients=await asyncio.gather(*(self.client.ws_connect("/ws?matchId=demo&since="+str(seq)) for _ in range(50)))
+        # Check sequence continuity during connection setup too, but measure
+        # latency for three live balls produced after all 50 sockets are open.
+        cutoff=time.time()
         async def observe(ws):
             delays=[]
-            for i in range(1,4):
-                while True:
-                    event=await ws.receive_json(timeout=3.5)
-                    if event["type"]=="ball":
-                        break
-                self.assertEqual(event["seq"],seq+i)
-                delays.append(time.time()-event["created"])
+            expected=seq+1
+            while len(delays)<3:
+                event=await ws.receive_json(timeout=3.5)
+                if event["type"]!="ball":
+                    continue
+                self.assertEqual(event["seq"],expected)
+                expected+=1
+                if event["created"]>=cutoff:
+                    delays.append(time.time()-event["created"])
             return max(delays)
         worst=max(await asyncio.gather(*(observe(ws) for ws in clients)))
         print(f"50 local sockets, 150 deliveries, worst {1000*worst:.1f} ms")
@@ -199,6 +306,11 @@ class Contract(AioHTTPTestCase):
 
 
 class Guardrails(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.client_patch=patch.object(ai,"client",ai.ModelClient())
+        self.client_patch.start()
+        self.addCleanup(self.client_patch.stop)
+
     async def test_gemini_uses_only_google_and_keeps_key_out_of_payload(self):
         env={"GEMINI_API_KEY":"mock-only", "LLM_URL":"https://other.invalid",
              "LLM_MODEL":"other", "LLM_API_KEY":"unrelated"}
@@ -208,6 +320,7 @@ class Guardrails(unittest.IsolatedAsyncioTestCase):
                          ("unrelated","https://other.invalid","other"))
         with patch.multiple(ai,KEY=key,URL=url,MODEL=model), patch("aiohttp.ClientSession.post") as post:
             response=MagicMock()
+            response.status=200
             post.return_value.__aenter__.return_value=response
             response.json=AsyncMock(return_value={"choices":[{"message":{"content":" TOP "}}]})
             label=await ai.choose("Classify","Who is the top scorer?",["top","rate"],"unknown")
@@ -225,7 +338,19 @@ class Guardrails(unittest.IsolatedAsyncioTestCase):
             schema=post.call_args.kwargs["json"]["response_format"]["json_schema"]["schema"]
             self.assertEqual(schema["properties"]["line"]["enum"],ai.TEMPLATES)
             response.json.return_value={"choices":[{"message":{"content":'{"line":"999 runs"}'}}]}
-            self.assertEqual(await ai.commentary(ball),ai.lines(ball)["play"])
+            other=cricket.deliver(cricket.start(),2,6)
+            self.assertEqual(await ai.commentary(other),ai.lines(other)["play"])
+
+    async def test_match_and_innings_leaders_and_target(self):
+        first=cricket.start()
+        cricket.deliver(first,1,6)
+        for seq in range(2,12):
+            cricket.deliver(first,seq,"W")
+        self.assertEqual(await ai.answer("What is the target?",first),"The target is 7.")
+        chase=cricket.deliver(first,12,4)["score"]
+        self.assertIn("S. Gill leads this match with 6 runs",await ai.answer("Who is the top scorer in the match?",chase))
+        self.assertIn("T. Head leads this innings with 4 runs",await ai.answer("Who is the top scorer?",chase))
+        self.assertEqual(await ai.answer("Who scored most runs last season?",chase),ai.REFUSAL)
 
     async def test_ask_chase_and_unknown(self):
         first=cricket.start()
@@ -259,4 +384,5 @@ class Guardrails(unittest.IsolatedAsyncioTestCase):
         with patch.object(ai,"complete",return_value="block"):
             self.assertTrue(await ai.blocked("a rude message"))
         with patch.object(ai,"KEY","enabled"), patch.object(ai,"complete",return_value=""):
-            self.assertTrue(await ai.blocked("provider timeout"))
+            with self.assertRaises(ai.ModerationUnavailable):
+                await ai.blocked("provider timeout")

@@ -3,6 +3,13 @@
   "short_name": "Krikbuzz",
   "display": "standalone",
   "start_url": "/",
+  "id": "/",
+  "scope": "/",
+  "description": "Follow India vs Australia with live commentary, wicket alerts and a saved scorecard.",
+  "shortcuts": [
+    {"name":"Scorecard","url":"/?view=card"},
+    {"name":"Ask the match","url":"/?view=ask#social"}
+  ],
   "background_color": "#f3f6fa",
   "theme_color": "#0b204c",
   "icons": [

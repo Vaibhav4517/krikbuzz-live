@@ -24,7 +24,9 @@
 | M7 | Resize, disconnect, refresh, tab through controls | Check scorecard, accessible labels, focus, status and recovery. Browser test supplied. |
 | G1 | Run `python -m tests.cluster_test --redis` | Both workers receive peer notifications, share chat and replay after a worker restart. |
 | G2 | Wait for end of innings | The model selects and orders three verified highlights when enabled |
-| Bonus | Subscribe via bell, load offline and use microphone | Requires browser permissions and VAPID for push. Voice depends on browser support. |
+| Wicket alerts | Sign in, enable the bell and close the match tab | With VAPID configured and notifications allowed, a wicket shows the score and dismissal. Tap the alert to return to the match. |
+| Offline PWA | Open Scorecard, wait for the saved indicator, disconnect and reload | The scorecard and overs remain visible with a timestamp. Reconnect to resume live updates. |
+| Voice | Tap the mic in Ask the match and ask “Who is on strike?” | The final transcript is sent to the grounded Q&A endpoint. Cancel by tapping the mic again. |
 
 ## Review questions
 
@@ -46,7 +48,11 @@ During a reconnect the client displays the refreshed snapshot but keeps its prev
 
 **How does the AI stay grounded?**
 
-The server reads a stored snapshot. A full-question pattern must match a supported request. A valid model label must agree with the matched intent. If the provider fails or sends an invalid label, the matched local intent supplies the fallback. Python formats every numerical answer. The top scorer is the current innings leader, with ties resolved by batting order. Unusual wording may be refused. Commentary starts with a factual line and accepts a generated replacement only if the batter, bowler and play placeholders pass a restricted grammar. The model can select three ordered highlights from facts computed locally. Moderation applies a basic local screen before invoking the model. A provider failure with a configured key blocks uncertain messages.
+The server reads a stored snapshot. A full-question pattern must match a supported request. A valid model label must agree with the matched intent. If the provider fails or sends an invalid label, the matched local intent supplies the fallback. Python formats every numerical answer. The top scorer is the current innings leader, with ties resolved by batting order. Unusual wording may be refused. Commentary starts with a factual line and accepts a generated replacement only if the batter, bowler and play placeholders pass a restricted grammar. The model can select three ordered highlights from facts computed locally.
+
+**What happens when Gemini is rate limited?**
+
+In `backend/model_client.py` each worker shares a session, a rolling request budget and a cooldown across AI features. Simultaneous identical requests share one result. The model chooses reusable wording for a delivery type, and the server fills the placeholders from the current delivery. This avoids requesting the same wording every few seconds. After a quota error the worker honors any longer retry hint, then allows one probe. Scoring and replay continue independently. Unverified chat stays out of the public feed and the user can retry the saved draft. The model tests use a local HTTP server and a controlled clock to reproduce quota errors, timeouts and recovery.
 
 **What breaks at 100,000 fans?**
 

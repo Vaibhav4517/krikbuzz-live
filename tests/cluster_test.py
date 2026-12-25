@@ -13,14 +13,14 @@ from dotenv import dotenv_values
 async def run(directory,redis_url=""):
     ports = [9124,9125]
     uri = os.getenv("TEST_MONGODB_URI","")
-    database = "krikbuzz_cluster_test_"+uuid.uuid4().hex
+    database = "kb_c_"+uuid.uuid4().hex
     async def start(port):
         env = dict(os.environ,HOST="127.0.0.1",PORT=str(port),DATABASE=directory+"/match.sqlite",
                    MONGODB_URI=uri,MONGODB_DB=database,GEMINI_API_KEY="",LLM_API_KEY="",
                    VAPID_PRIVATE_KEY="",REDIS_URL=redis_url,REDIS_CHANNEL=database)
         proc = await asyncio.create_subprocess_exec(sys.executable,"-m","backend.server",env=env)
         async with ClientSession() as client:
-            for _ in range(120):
+            for _ in range(300):
                 try:
                     async with client.get(f"http://127.0.0.1:{port}/api/health") as response:
                         if response.status==200:
@@ -108,6 +108,10 @@ async def run(directory,redis_url=""):
             if worker.returncode is None:
                 worker.terminate()
                 await worker.wait()
+        if uri:
+            from pymongo import MongoClient
+            with MongoClient(uri) as client:
+                client.drop_database(database)
 
 
 if __name__=="__main__":

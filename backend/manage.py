@@ -14,6 +14,7 @@ group=parser.add_mutually_exclusive_group(required=True)
 group.add_argument("--admin",metavar="EMAIL")
 group.add_argument("--fan",metavar="EMAIL")
 group.add_argument("--push-keys",action="store_true")
+group.add_argument("--setup-push",metavar="CONTACT",help="Save a new Web Push key pair and contact in .env")
 group.add_argument("--check-ai",action="store_true",help="Check configured chat completions with a sample question")
 group.add_argument("--check-db",action="store_true",help="Verify the configured database without changing match data")
 group.add_argument("--check-redis",action="store_true",help="Verify Redis Pub/Sub with a round trip")
@@ -48,17 +49,28 @@ elif args.check_redis:
     except (RedisError, OSError, ValueError) as exc:
         raise SystemExit(f"Redis check failed ({type(exc).__name__}). Check REDIS_URL and Pub/Sub permissions.") from None
     print("Redis Pub/Sub round trip passed.")
-elif args.push_keys:
+elif args.push_keys or args.setup_push:
     from cryptography.hazmat.primitives import serialization as fmt
     from cryptography.hazmat.primitives.asymmetric import ec
     private=ec.generate_private_key(ec.SECP256R1())
     public=private.public_key().public_bytes(fmt.Encoding.X962,fmt.PublicFormat.UncompressedPoint)
+    if args.setup_push:
+        if os.getenv("VAPID_PRIVATE_KEY") or os.getenv("VAPID_PUBLIC_KEY"):
+            raise SystemExit("Existing Web Push keys found. Keeping the current pair.")
+        if not args.setup_push.startswith(("mailto:","https://")):
+            raise SystemExit("Use a mailto: address or HTTPS contact page.")
+        secret=private.private_numbers().private_value.to_bytes(32,"big")
+        for name,value in [("VAPID_PRIVATE_KEY",secret),("VAPID_PUBLIC_KEY",public)]:
+            set_key(str(ENV_FILE),name,base64.urlsafe_b64encode(value).decode().rstrip("="))
+        set_key(str(ENV_FILE),"VAPID_CONTACT",args.setup_push)
+        print("Saved Web Push configuration to .env. Restart all workers.")
+        sys.exit(0)
     with os.fdopen(os.open("vapid.pem",os.O_CREAT|os.O_WRONLY|os.O_EXCL,0o600),"wb") as f:
         f.write(private.private_bytes(fmt.Encoding.PEM,fmt.PrivateFormat.TraditionalOpenSSL,fmt.NoEncryption()))
     print("VAPID_PRIVATE_KEY=vapid.pem")
     print("VAPID_PUBLIC_KEY="+base64.urlsafe_b64encode(public).decode().rstrip("="))
 else:
-    from .database import DB_ERRORS, mongo, store
+    from .database import DB_ERRORS, database_hint, mongo, store
     try:
         if mongo:
             store.connect()
@@ -76,7 +88,7 @@ else:
                 raise SystemExit("No account with that email. Register it first.")
             print("Role updated to",role)
     except DB_ERRORS as exc:
-        raise SystemExit(f"Database connection failed ({type(exc).__name__}). Check network access, credentials and permissions.") from None
+        raise SystemExit(f"Database connection failed ({type(exc).__name__}). {database_hint(exc)}") from None
     finally:
         if mongo and hasattr(store,"client"):
             store.client.close()

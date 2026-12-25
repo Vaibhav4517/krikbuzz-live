@@ -1,5 +1,11 @@
 # Krikbuzz Live
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Vaibhav4517/krikbuzz-live)
+
+The [Render setup steps](docs/DEPLOY.md#render) explain how to connect Atlas and where to enter secrets.
+
+Before publishing, follow the [deployment checklist](docs/DEPLOY.md) for persistent storage, AI quota, HTTPS, readiness and the live-link test.
+
 A simulated India vs Australia T20 with a live scoreboard, predictions, fan chat and a match assistant. The browser, REST API and WebSocket share one origin. Python 3.12, aiohttp, MongoDB Atlas or local SQLite, and vanilla JavaScript. No frontend build step.
 
 ## Project layout
@@ -61,8 +67,26 @@ See `.env.example` for other options. Never commit credentials, private keys or 
 
 Run `python -m backend.manage --check-ai` to send one sample classification to the configured provider. This check bypasses local fallbacks. Without VAPID keys the bell offers browser notifications only while the page stays open.
 
-* For another provider, leave `GEMINI_API_KEY` empty and set LLM_API_KEY, LLM_URL and LLM_MODEL for OpenAI-compatible chat completions. With either provider, budget for about 34,000 commentary requests per day plus summaries, chat and questions. With no key the app uses local commentary, keyword matching and basic abuse filtering. This fallback alone does not meet the live AI rubric. A configured but failing model blocks uncertain chat and uses safe fallbacks elsewhere. Test a normal chat, an insult and an unsupported question before going live. The model receives delivery facts, questions and chat text. Do not enter private information.
-* For wicket alerts run `python -m backend.manage --push-keys` once. Copy its two output lines into .env and set VAPID_CONTACT to mailto: followed by a real contact email. Restart, sign in and tap the bell to subscribe. Use localhost or HTTPS. Tap again to unsubscribe. Voice questions need a compatible browser, microphone permission and sometimes network access for speech recognition.
+* For another provider, leave `GEMINI_API_KEY` empty and set LLM_API_KEY, LLM_URL and LLM_MODEL for OpenAI-compatible chat completions. With no key the app uses local commentary, keyword matching and basic abuse filtering. This fallback alone does not meet the live AI rubric. Test a normal chat, an insult and an unsupported question before going live. The model receives delivery facts, questions and chat text. Do not enter private information.
+
+### Bonus features
+
+Use HTTPS or localhost. A phone connecting over a plain HTTP LAN address may lack the required browser features.
+
+* **Wicket alerts** — For a fresh installation, run `python -m backend.manage --setup-push mailto:you@example.com` once with a real contact address or an HTTPS contact page. This writes a key pair to the ignored `.env` and preserves existing keys. Restart the server, sign in, tap the bell and grant notification permission. Tap again to turn alerts off. A notification includes the dismissed batter, bowler, score and over. With no working VAPID configuration, alerts are limited to an open page where notifications are supported.
+* **Offline scorecard** — Open Scorecard while online. When the saved indicator appears, disconnect and reload. The app keeps the latest game, commentary, overs and available highlights on this device, with the last update time. Live controls resume after replay. Use Install app when offered or Add to Home Screen from the browser menu. The service worker only caches public frontend assets. Change its cache version when releasing new assets.
+* **Voice questions** — In Ask the match, tap the mic, grant permission and ask “Who is the top scorer?” The mic shows a live transcript and submits the final question to the same API as typing. Tap again to cancel. Speech recognition uses English (India) and depends on the browser and its speech service. Typing remains available.
+
+For deployment, provide the same `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY` and `VAPID_CONTACT` to every worker through server secrets. Compose reads all three from the root `.env`. Keep the keys stable across restarts. The optional `python -m tests.bonus_test` check needs Node.js with Playwright and Chromium installed. It uses temporary keys, simulated speech and push events, and a real offline browser reload.
+
+### AI quota and recovery
+
+The default `AI_REQUESTS_PER_MINUTE=5` is a rolling limit per worker for all model features. Two workers can therefore start up to ten requests in a minute. Set the value according to your project's quota. Background commentary and recaps use the first three slots at the default setting, leaving two for questions and chat. Requests above the budget fall back immediately. A restart clears each worker's in-memory limits and cache.
+
+* With `AI_COMMENTARY_MODE=cached`, commentary reuses validated model templates for equivalent delivery outcomes for up to 24 hours. With `AI_COMMENTARY_MODE=per_ball`, each delivery gets its own request when capacity is available. Every line uses the actual batter, bowler and outcome. If generation fails, the initial factual line stays in the feed.
+* Matching questions and messages can reuse validated classification labels for ten minutes. Answers always use the current score snapshot. The cache contains digests and labels, never full chat messages or answers.
+* For HTTP 429 the server waits at least 60 seconds and respects longer provider retry hints. Timeouts and HTTP 503 start with a ten-second pause. Repeated failures increase the pause. The next eligible request tests recovery. During an outage, the server accepts only verified messages and a small set of safe cheers. It returns 422 for blocked messages and 503 if it cannot check an unfamiliar message. The browser preserves unsent drafts.
+* Check `/api/matches/demo/realtime` for the worker's `ai` state, cooldown in seconds, provider requests, cache hits and skipped requests. A full local budget shows `minute limit` until the next slot opens. The counters reset on restart. See [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) to check project quotas.
 
 ### Redis and two WebSocket workers
 
@@ -77,7 +101,7 @@ docker compose up -d --wait redis
 The first command starts Redis on the loopback interface. The second sends a test notification and waits for it to return. The third starts two temporary app workers, checks that each receives Redis notifications and chat from the other, then restarts one and verifies replay. It uses isolated match data and disables AI calls.
 
 * **One worker** — Run `start.bat`. Restart any previously running server to pick up changes to `.env`.
-* **Two workers** — Stop any app already using ports 8000 or 8001, then run `docker compose up --build`. Open [worker one](http://localhost:8000) and [worker two](http://localhost:8001). Compose sets both containers to `redis://redis:6379/0`. Both use Atlas when configured or share a local SQLite volume. For push in containers mount the same private key read-only on both and pass all VAPID variables. Use `docker compose exec first python -m backend.manage --admin your-email@example.com` to change roles.
+* **Two workers** — Stop any app already using ports 8000 or 8001, then run `docker compose up --build`. Open [worker one](http://localhost:8000) and [worker two](http://localhost:8001). Compose sets both containers to `redis://redis:6379/0`. Both use Atlas when configured or share a local SQLite volume. The inline keys from `--setup-push` work in both containers. If using a PEM file instead, mount it read-only on both workers. Use `docker compose exec first python -m backend.manage --admin your-email@example.com` to change roles.
 * **Check the connection** — Open `/api/matches/demo/realtime` on each server. With Redis connected, `transport` is `redis`. The `published` and `received` counters cover notifications since that worker started. Only peer messages count as received. These counters are independent of ball sequence numbers.
 * **Hosted workers** — Give both workers the same private Redis URL, `REDIS_CHANNEL` and database. Use the provider's TLS URL (`rediss://`) when available. Choose a distinct channel for each environment. The default channel is `krikbuzz:demo`.
 
@@ -103,7 +127,7 @@ The first suite uses a temporary database, tests contract behaviour and checks 5
 1. Deploy the included Dockerfile as an always-on web service. A single instance is enough for the basic contract. Keep the server running between requests so the simulator continues ticking.
 2. Set the host's `MONGODB_URI` secret and `MONGODB_DB` to use Atlas. For SQLite only, mount writable persistent storage at `/data` for the container's `fan` user and set `DATABASE=/data/match.sqlite`. The server uses the hosting environment's `PORT` or 8000. Configure HTTPS and forward WebSocket upgrades for `/ws`. Serve the UI and API at the same origin.
 3. Set `GEMINI_API_KEY` as a server-side secret or configure another provider as described above. Check the provider quota and run the AI check inside the service. Try a real chat and a question. Verify the subsequent commentary event on a live WebSocket.
-4. Check `/api/health`, then run `python -m tests.load_test https://your-host` from a machine with a synchronized clock. This opens 50 connections to your own deployment. Test a page reload offline and reconnect. Restart the service and confirm that the next sequence number increases and an existing account still works.
+4. Set the host's readiness path to `/api/ready`, then run `python -m tests.load_test https://your-host` from a machine with a synchronized clock. This checks health, readiness, cadence, 50 connections and replay. Test a page reload offline and reconnect. Restart the service and confirm that the next sequence number increases and an existing account still works.
 5. For multiple instances point all workers at the same MongoDB and Redis services. SQLite workers need a shared local disk on a single host.
 
 See [the walkthrough](docs/WALKTHROUGH.md) for the contract, tradeoffs and review questions.

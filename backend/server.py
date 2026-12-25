@@ -17,10 +17,11 @@ if __name__=="__main__":
 from . import intelligence as ai
 from . import push
 from .cricket import BUCKETS
-from .database import DB_ERRORS, call, mongo, store
+from .database import DB_ERRORS, call, database_hint, mongo, store
 from .redis_hub import RedisHub
 
 BODY = web.RequestKey("body",dict) if hasattr(web,"RequestKey") else "body"
+LIVE_TASKS = web.AppKey("live_tasks",tuple)
 routes = web.RouteTableDef()
 reply = web.json_response
 clients = {}
@@ -34,23 +35,30 @@ def spawn(coro):
     task = asyncio.create_task(coro)
     tasks.add(task)
     task.add_done_callback(tasks.discard)
+    return task
 
 
 async def enrich(b):
     if ai.KEY:
-        b["commentary"] = await ai.commentary(b)
-        await call(store.save_commentary,b)
-        hub.signal()
-    if b["score"]["ended"]:
-        recap = dict(type="summary",game=b["game"],innings=b["innings"],highlights=await ai.summary(b["score"]))
-        await call(store.save_summary,recap)
-        hub.signal()
+        line = await ai.commentary(b)
+        # The original factual line was already persisted and broadcast by tick.
+        if line != b["commentary"]:
+            await call(store.save_commentary,dict(b,commentary=line))
+            hub.signal()
+
+
+async def publish_summary(b):
+    recap = dict(type="summary",game=b["game"],innings=b["innings"],highlights=await ai.summary(b["score"]))
+    await call(store.save_summary,recap)
+    hub.signal()
 
 
 async def advance(force=False):
     b = await call(store.tick,force)
     if b:
         hub.signal()
+        if b["score"]["ended"]:
+            spawn(publish_summary(b))
         spawn(enrich(b))
         spawn(push.notify(b))
     return b
@@ -104,18 +112,23 @@ async def lifecycle(app):
         try:
             await call(store.initialize)
         except DB_ERRORS as err:
-            raise RuntimeError("MongoDB startup failed ("+type(err).__name__+"). Run python -m backend.manage --check-db.") from None
+            if hasattr(store,"client"):
+                await call(store.client.close)
+            raise RuntimeError(f"MongoDB startup failed ({type(err).__name__}). {database_hint(err)} "
+                               "Run python -m backend.manage --check-db.") from None
     if hub.redis is not None:
         spawn(hub.listen())
         spawn(hub.publish())
+    if ai.KEY:
+        await ai.client.start()
     await advance()
     _,cursor = await call(store.boundary)
-    spawn(simulator())
-    spawn(fanout(cursor))
+    app[LIVE_TASKS] = (spawn(simulator()),spawn(fanout(cursor)))
     yield
     for task in list(tasks):
         task.cancel()
     await asyncio.gather(*tasks,return_exceptions=True)
+    await ai.client.close()
     await hub.close()
     if mongo:
         await call(store.client.close)
@@ -261,6 +274,21 @@ async def health(req):
     return reply({"status":"ok"})
 
 
+@routes.get("/api/ready")
+async def ready(req):
+    """A host can remove a stalled worker without depending on optional providers."""
+    headers={"Cache-Control":"no-store"}
+    try:
+        latest=await asyncio.wait_for(call(store.latest),timeout=2)
+    except (*DB_ERRORS,TimeoutError):
+        latest=None
+    # Allow two missed simulation intervals before marking a worker unhealthy.
+    live=all(not task.done() for task in req.app[LIVE_TASKS])
+    if not live or not latest or time.time()-latest["created"]>9:
+        return reply({"status":"unavailable"},status=503,headers=headers)
+    return reply({"status":"ready"},headers=headers)
+
+
 @routes.get("/api/matches")
 async def matches(req):
     b = await call(store.latest)
@@ -273,7 +301,11 @@ BASE = "/api/matches/demo/"
 
 @routes.get(BASE+"realtime")
 async def realtime(req):
-    return reply(hub.status(),headers={"Cache-Control":"no-store"})
+    result=hub.status()
+    result["ai"]=ai.client.status() if ai.KEY else {"state":"local"}
+    if ai.KEY:
+        result["ai"]["commentaryMode"]="per_ball" if ai.PER_BALL else "cached"
+    return reply(result,headers={"Cache-Control":"no-store"})
 
 
 @routes.get(BASE+"balls")
@@ -299,7 +331,7 @@ async def leaders(req):
 @routes.get(BASE+"snapshot")
 async def snapshot(req):
     result = await call(store.snapshot)
-    return reply(dict(**result, pushKey=push.PUBLIC if push.PRIVATE and push.CONTACT else "", ai=bool(ai.KEY)))
+    return reply(dict(**result, pushKey=push.PUBLIC if push.SIGNER else "", ai=bool(ai.KEY)))
 
 
 @routes.post(BASE+"predictions")
@@ -329,7 +361,13 @@ async def chat(req):
     text = field(req,"text",280)
     if not await call(store.allow_chat,actor["id"]):
         raise web.HTTPTooManyRequests(text="Five messages per 10 seconds. Try again shortly.")
-    if await ai.blocked(text):
+    try:
+        blocked = await ai.blocked(text)
+    except ai.ModerationUnavailable:
+        wait = max(5,ai.client.status()["retryAfter"])
+        return reply({"error":"Chat check unavailable. Your message was not sent. Try again later."},
+                     status=503,headers={"Retry-After":str(wait)})
+    if blocked:
         raise web.HTTPUnprocessableEntity(text="Message blocked. Keep chat respectful.")
     msg = await call(store.add_chat,actor,text)
     hub.signal()
@@ -340,16 +378,24 @@ async def chat(req):
 async def ask(req):
     question = field(req,"question",240)
     b = await call(store.latest)
-    return reply(dict(answer=await ai.answer(question,b["score"],b),seq=b["seq"]))
+    answer,source = await ai.answer_with_source(question,b["score"],b)
+    return reply(dict(answer=answer,seq=b["seq"],source=source))
 
 
 @routes.post(BASE+"push")
 async def subscribe(req):
     await user(req)
     sub = req[BODY]
-    if not push.PRIVATE or not push.valid(sub):
+    if not push.SIGNER or not push.valid(sub):
         raise ValueError()
-    await call(store.subscribe,sub)
+    await call(store.subscribe,dict(endpoint=sub["endpoint"],keys={k:sub["keys"][k] for k in ("auth","p256dh")}))
+    return reply(dict(status="ok"))
+
+
+@routes.post(BASE+"push/unsubscribe")
+async def unsubscribe(req):
+    await user(req)
+    await call(store.unsubscribe,field(req,"endpoint",4096))
     return reply(dict(status="ok"))
 
 
@@ -365,7 +411,16 @@ async def index(req):
     return web.FileResponse(FRONTEND / "index.html")
 
 
+async def cache_policy(request,response):
+    # Also covers streaming ball history, where headers are sent before return.
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"]="no-store"
+    elif request.path in ("/","/sw.js"):
+        response.headers["Cache-Control"]="no-cache"
+
+
 app = web.Application(middlewares=[errors],client_max_size=8192)
+app.on_response_prepare.append(cache_policy)
 app.cleanup_ctx.append(lifecycle)
 app.on_shutdown.append(shutdown)
 app.add_routes(routes)

@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0b204c">
 <title>Krikbuzz Live • India vs Australia</title>
 <link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/score.js"></script>
@@ -21,6 +22,7 @@
 <main class="wrap" id="match">
 <div class="crumb"><span>Cricket</span> <span>›</span> <span>T20 International</span> <span>›</span> IND vs AUS
 <button id="share" data-icon="share" aria-label="Share match">Share</button></div>
+<div id="saved" role="status" hidden></div>
 <section class="card hero" aria-label="Live match">
 <div class="scene">
 <div class="meta"><span id="status" role="status">Connecting</span> <h1>India vs Australia</h1><span id="game">T20 demo</span></div>
@@ -44,7 +46,10 @@
 <div class="row feedHead"><h2>Ball by ball</h2><select aria-label="Filter commentary" id="filter"><option value="all">All balls</option><option value="boundary">Boundaries</option><option value="wicket">Wickets</option><option value="extra">Extras</option></select></div>
 <div id="timeline">Waiting for the first ball…</div>
 </div>
-<div id="card" hidden></div>
+<div id="card" hidden>
+<div class="row offlineTools"><span id="cacheStatus" role="status">Preparing offline scorecard…</span>
+<button type="button" id="install" hidden>Install app</button></div>
+<div id="figures"></div></div>
 <div id="overs" hidden></div>
 <div id="recap" hidden></div>
 </section>
@@ -60,7 +65,9 @@
 <div class="tabs" id="chatTabs" role="group" aria-label="Fan zone"><button data-tab="chat" data-icon="chat" aria-pressed="true">Fan chat</button><button data-tab="ask" data-icon="stars" aria-pressed="false">Ask the match</button></div>
 <div id="chat" role="log" aria-label="Fan messages" aria-relevant="additions"></div>
 <div id="ask" hidden><strong>Ask about this innings</strong><p id="source">Answers use recorded deliveries.</p>
-<button>Who is the top scorer?</button><button>What is the run rate?</button><button>Who is on strike?</button><button>What happened on the last ball?</button><div id="answer" aria-live="polite"></div></div>
+<button>Who is the top scorer?</button><button>What is the run rate?</button><button>Who is on strike?</button><button>What happened on the last ball?</button>
+<div id="question"></div><div id="answer" aria-live="polite"></div></div>
+<div id="voiceStatus" role="status" hidden></div>
 <form id="compose"><input id="message" aria-label="Chat message or match question" placeholder="Send a message…" maxlength="280" required><button type="button" id="mic" data-icon="mic" aria-label="Ask by voice" hidden></button><button class="primary" aria-label="Send" data-icon="send"></button></form>
 </section>
 </aside></div>

@@ -1,0 +1,44 @@
+# https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/ready
+    autoDeployTrigger: "off"
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: krikbuzz_live
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: AI_COMMENTARY_MODE
+        value: cached
+      - key: AI_REQUESTS_PER_MINUTE
+        value: "5"
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_CONTACT
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: krikbuzz-redis
+          property: connectionString
+      - key: REDIS_CHANNEL
+        value: krikbuzz:render:demo
+
+  - type: keyvalue
+    name: krikbuzz-redis
+    region: singapore
+    plan: free
+    ipAllowList: []
