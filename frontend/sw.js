@@ -1,4 +1,4 @@
-const version = 'krikbuzz-v4'
+const version = 'krikbuzz-v5'
 const shell = ['/','/style.css','/score.js','/app.js','/stadium.webp','/manifest.webmanifest','/icon.svg','/icon192.png','/icon512.png']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(version)

@@ -199,6 +199,23 @@ class MongoStore:
             return msg
         return self.transaction(write)
 
+    def clear_chat_before(self, cutoff):
+        def write(session):
+            query={"type":"chat","created":{"$lt":cutoff}}
+            ids=[r["_id"] for r in self.db.chat.find(query,{"_id":1},session=session)]
+            if not ids:
+                return 0
+            number=self.next_event(session)
+            # Each chat message shares its ID with its replay event. Redact the
+            # payload in place so subscribers still receive consecutive event IDs.
+            reset=dict(type="chat-cleared",before=cutoff)
+            self.db.events.update_many({"_id":{"$in":ids}},
+                {"$set":{"data":json.dumps(reset)}},session=session)
+            result=self.db.chat.delete_many({"_id":{"$in":ids}},session=session)
+            self.db.events.insert_one(self.event(number,reset),session=session)
+            return result.deleted_count
+        return self.transaction(write)
+
     def subscribe(self,sub):
         self.db.subscriptions.replace_one({"_id":sub["endpoint"]},sub,upsert=True)
 

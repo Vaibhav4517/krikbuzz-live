@@ -459,6 +459,9 @@ function receive(m){
     balls.unshift(m)
     render()
     if(m.wicket)notifyWicket(m).catch(()=>toast('Unable to show wicket alert.'))
+  }else if(m.type==='chat-cleared'){
+    chat=chat.filter(item=>item.created>=m.before)
+    renderChat()
   }else if(m.type==='chat'){
     if(chat.some(c=>c.id===m.id))return
     chat=[...chat.slice(-49),m];renderChat()

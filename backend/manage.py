@@ -5,6 +5,7 @@ import base64
 import getpass
 import os
 import sys
+import time
 from dotenv import load_dotenv, set_key
 from . import ENV_FILE
 
@@ -17,6 +18,8 @@ group.add_argument("--push-keys",action="store_true")
 group.add_argument("--setup-push",metavar="CONTACT",help="Save a new Web Push key pair and contact in .env")
 group.add_argument("--check-ai",action="store_true",help="Check configured chat completions with a sample question")
 group.add_argument("--check-db",action="store_true",help="Verify the configured database without changing match data")
+group.add_argument("--clear-chat-before",type=int,metavar="UNIX_SECONDS",
+                   help="Remove MongoDB fan messages older than the specified Unix time")
 group.add_argument("--check-redis",action="store_true",help="Verify Redis Pub/Sub with a round trip")
 group.add_argument("--setup-gemini",action="store_true",help="Test a Gemini key entered privately, then save it in .env")
 args=parser.parse_args()
@@ -74,7 +77,12 @@ else:
     try:
         if mongo:
             store.connect()
-        if args.check_db:
+        if args.clear_chat_before is not None:
+            if not mongo or not 0 < args.clear_chat_before <= time.time():
+                raise SystemExit("Provide a past Unix timestamp in seconds and configure MongoDB.")
+            count=store.clear_chat_before(args.clear_chat_before)
+            print(f"Removed {count} old fan messages from {store.db.name}.")
+        elif args.check_db:
             if mongo:
                 store.db.state.find_one({"_id":"demo"},{"seq":1})
                 print("MongoDB connected and readable.",store.db.name)
