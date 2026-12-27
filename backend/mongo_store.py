@@ -78,7 +78,7 @@ class MongoStore:
             {"$project":{"_id":0,"id":"$_id","name":1,"points":1,"predictions":1}}
         ],session=session))
 
-    def tick(self,force=False):
+    def tick(self,force=False,*,with_events=False):
         # A conditional state update elects one simulator per delivery.
         # Retrying a transaction cannot publish an event before the commit.
         def write(session):
@@ -102,6 +102,8 @@ class MongoStore:
                     "$arrayElemAt":[scores,{"$indexOfArray":[BUCKETS,"$bucket"]}]}}}],session=session)
                 events.append(self.event(number+1,dict(type="leaderboard",leaderboard=self.board(session))))
             self.db.events.insert_many(events,session=session)
+            if with_events:
+                return b,[(e["_id"],e["data"]) for e in events]
             return b
         return self.transaction(write)
 

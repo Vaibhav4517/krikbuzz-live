@@ -29,8 +29,8 @@ def database_hint(error):
     return "Check database connectivity, credentials and permissions."
 
 
-async def call(fn, *args):
+async def call(fn, *args, **kwargs):
     if mongo:
         # One complete transaction per worker thread. SQLite runs on its owner thread.
-        return await asyncio.to_thread(fn, *args)
-    return fn(*args)
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    return fn(*args, **kwargs)

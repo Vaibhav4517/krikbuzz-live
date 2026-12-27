@@ -23,6 +23,19 @@ client = ModelClient(int(os.getenv("AI_REQUESTS_PER_MINUTE") or "5"))
 PER_BALL = os.getenv("AI_COMMENTARY_MODE","cached").strip().lower()=="per_ball"
 
 
+def gemini_backup(payload):
+    if URL!=GEMINI_URL:
+        return None
+    key=os.getenv("GEMINI_BACKUP_API_KEY") or KEY
+    model=os.getenv("GEMINI_BACKUP_MODEL") or MODEL
+    if key==KEY and model==MODEL:
+        return None
+    alternate=dict(payload,model=model)
+    if model!=GEMINI_MODEL:
+        alternate.pop("reasoning_effort",None)
+    return key,alternate
+
+
 async def complete(task, data, timeout=8, *, templates=None, options=(), background=False):
     if not KEY:
         return ""
@@ -43,7 +56,7 @@ async def complete(task, data, timeout=8, *, templates=None, options=(), backgro
             }
     ttl = (0 if PER_BALL else 86400) if templates else 600
     return await client.request(URL,KEY,payload,timeout=timeout,background=background,
-                                allowed=templates or options,ttl=ttl)
+                                allowed=templates or options,ttl=ttl,backup=gemini_backup(payload))
 
 
 async def choose(task, data, options, fallback):

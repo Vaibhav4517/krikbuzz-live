@@ -38,7 +38,7 @@ The [Render Blueprint](render.yaml) runs a Docker web service and a private Redi
 
 1. [Scoring](backend/cricket.py) advances legal balls, rotates strike and tracks the next prediction target. A wide or no-ball adds an extra without advancing legal-ball count. The first delivery locks that over even if it is an extra.
 2. [MongoDB](backend/mongo_store.py) uses a transaction against the shared state document. [SQLite](backend/storage.py) serializes writes with an immediate transaction. The same commit records the ball, emits events and settles a closed over for 10, 3 or 0 points.
-3. [The server](backend/server.py) wakes its local hub and signals peer workers through [Redis](backend/redis_hub.py). Each worker reads committed events in order. Periodic polling covers missed signals. Commentary and push delivery run asynchronously.
+3. After the Atlas transaction commits, [the server](backend/server.py) can immediately enqueue the exact events it wrote if their IDs follow its local cursor. A gap triggers an ordered database read. If a concurrent poll returns the same events, the cursor suppresses duplicates. Peer workers receive a [Redis](backend/redis_hub.py) signal and read committed events in order. Periodic polling covers missed signals. Commentary and push delivery run asynchronously.
 4. A reconnecting browser sends its last sequence. The server registers the socket queue before reading the database boundary, replays stored balls through that boundary, fills non-ball events since the snapshot and then sends newer queued events. A gap or overflowing queue forces a reconnect. The client ignores duplicates.
 
 ## Model boundaries

@@ -35,6 +35,17 @@ def tearDownModule():
 
 
 class Rules(unittest.TestCase):
+    def test_committed_events_do_not_skip_or_duplicate_concurrent_events(self):
+        queue=asyncio.Queue()
+        with patch.object(server,"clients",{object():queue}),patch.object(server,"event_cursor",10):
+            server.dispatch([(12,"ball")],local=True)
+            self.assertTrue(queue.empty())
+            server.dispatch([(11,"chat"),(12,"ball")])
+            server.dispatch([(13,"ball"),(14,"leaderboard")],local=True)
+            server.dispatch([(12,"ball"),(13,"ball"),(14,"leaderboard"),(15,"chat")])
+            self.assertEqual([queue.get_nowait()[0] for _ in range(5)],list(range(11,16)))
+            self.assertTrue(queue.empty())
+
     def test_database_error_hint_omits_provider_detail(self):
         error=RuntimeError("SSL handshake failed: sensitive-host TLSV1_ALERT_INTERNAL_ERROR")
         hint=server.database_hint(error)

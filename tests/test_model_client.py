@@ -13,6 +13,7 @@ from backend.model_client import ModelClient, retry_delay
 class ModelRecovery(AioHTTPTestCase):
     async def get_application(self):
         self.requests = []
+        self.headers_seen = []
         self.now = 1000
         self.model = ModelClient(clock=lambda: self.now)
         self.code = 200
@@ -23,6 +24,9 @@ class ModelRecovery(AioHTTPTestCase):
 
         async def provider(request):
             self.requests.append(await request.json())
+            self.headers_seen.append(request.headers["Authorization"])
+            if request.headers["Authorization"]=="Bearer backup-test":
+                return web.json_response({"choices":[{"message":{"content":"top"}}]})
             if self.delay:
                 await asyncio.sleep(self.delay)
             if self.code != 200:
@@ -40,6 +44,35 @@ class ModelRecovery(AioHTTPTestCase):
         config = patch.multiple(ai,KEY="test-only",URL=str(self.server.make_url("/model")),client=self.model,PER_BALL=False)
         config.start()
         self.addCleanup(config.stop)
+
+    async def test_backup_and_recovery(self):
+        self.code=503
+        async def attempt(index):
+            return await self.model.request(ai.URL,"test-only",{"n":index},timeout=2,
+                                             backup=("backup-test",{"model":"second"}))
+        self.assertEqual(await attempt(1),"top")
+        self.assertEqual(await attempt(2),"top")
+        self.assertEqual(self.model.calls,3)
+        self.assertEqual(self.model.backup_calls,2)
+        self.now+=31
+        self.code=200
+        self.assertEqual(await attempt(3),"top")
+        self.assertEqual(self.headers_seen,["Bearer test-only","Bearer backup-test",
+                                            "Bearer backup-test","Bearer test-only"])
+
+    async def test_backup_cannot_bypass_quota(self):
+        self.code=429
+        with self.assertLogs("backend.model_client",level="WARNING"):
+            answer=await self.model.request(ai.URL,"test-only",{},timeout=2,backup=("backup-test",{}))
+        self.assertEqual(answer,"")
+        self.assertEqual(self.headers_seen,["Bearer test-only"])
+        self.assertEqual(self.model.status()["reason"],"HTTP 429")
+
+    async def test_backup_timeout_shares_deadline(self):
+        self.delay=.7
+        answer=await self.model.request(ai.URL,"test-only",{},timeout=.8,backup=("backup-test",{}))
+        self.assertEqual(answer,"top")
+        self.assertEqual(self.model.backup_calls,1)
 
     async def test_quota_recovery_one_probe_and_no_stale_score(self):
         self.code = 429

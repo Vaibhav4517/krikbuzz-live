@@ -36,10 +36,11 @@ class RedisHub:
                     configured=self.redis is not None, published=self.published,
                     received=self.received)
 
-    def signal(self):
+    def signal(self,*,local=True):
         # Several commits can share one notification. The reader drains all
         # events after its cursor, including any events committed by peers.
-        self.wake.set()
+        if local:
+            self.wake.set()
         if self.redis is not None:
             self.pending.set()
 

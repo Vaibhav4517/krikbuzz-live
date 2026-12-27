@@ -54,9 +54,20 @@ async def publish_summary(b):
 
 
 async def advance(force=False):
-    b = await call(store.tick,force)
+    local_read=True
+    if mongo:
+        result = await call(store.tick,force,with_events=True)
+        if not result:
+            return None
+        b,rows = result
+        # The transaction has committed. A gap means an earlier chat or peer
+        # event must be read from storage first. Never jump over it.
+        dispatch(rows,local=True)
+        local_read=event_cursor is None or event_cursor<rows[-1][0]
+    else:
+        b = await call(store.tick,force)
     if b:
-        hub.signal()
+        hub.signal(local=local_read)
         if b["score"]["ended"]:
             spawn(publish_summary(b))
         spawn(enrich(b))
@@ -77,7 +88,34 @@ async def simulator():
             await asyncio.sleep(.5)
 
 
-async def fanout(cursor):
+event_cursor=None
+
+
+def dispatch(rows,*,local=False):
+    global event_cursor
+    if event_cursor is None:
+        return
+    for event_id,data in rows:
+        # A poll can complete after the local commit was already delivered.
+        if event_id<=event_cursor:
+            continue
+        if event_id!=event_cursor+1:
+            if local:
+                return
+            # An outage exceeded event retention. Reconnect from durable history.
+            for ws in list(clients):
+                clients.pop(ws,None)
+                spawn(ws.close(code=1013))
+        event_cursor=event_id
+        for ws,queue in list(clients.items()):
+            if queue.full():
+                clients.pop(ws,None)
+                spawn(ws.close(code=1013))
+            else:
+                queue.put_nowait((event_id,data))
+
+
+async def fanout():
     while True:
         try:
             # Keep a safety poll even when connected. Pub/Sub can miss a message.
@@ -86,28 +124,18 @@ async def fanout(cursor):
             pass
         wake.clear()
         try:
-            rows = await call(store.events_after,cursor)
+            rows = await call(store.events_after,event_cursor)
         except DB_ERRORS:
             await asyncio.sleep(.5)
             continue
         if len(rows)==256:
             wake.set()
-        for event_id,data in rows:
-            if event_id!=cursor+1:
-                # An outage exceeded event retention. Reconnect from durable ball history.
-                for ws in list(clients):
-                    clients.pop(ws,None)
-                    spawn(ws.close(code=1013))
-            cursor = event_id
-            for ws,queue in list(clients.items()):
-                if queue.full():
-                    clients.pop(ws,None)
-                    spawn(ws.close(code=1013))
-                else:
-                    queue.put_nowait((event_id,data))
+        dispatch(rows)
 
 
 async def lifecycle(app):
+    global event_cursor
+    event_cursor=None
     if mongo:
         try:
             await call(store.initialize)
@@ -122,8 +150,8 @@ async def lifecycle(app):
     if ai.KEY:
         await ai.client.start()
     await advance()
-    _,cursor = await call(store.boundary)
-    app[LIVE_TASKS] = (spawn(simulator()),spawn(fanout(cursor)))
+    _,event_cursor = await call(store.boundary)
+    app[LIVE_TASKS] = (spawn(simulator()),spawn(fanout()))
     yield
     for task in list(tasks):
         task.cancel()

@@ -111,6 +111,10 @@ For deployment, provide the same `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY` and `VA
 
 ### AI quota and recovery
 
+The Render Blueprint sets `GEMINI_BACKUP_MODEL=gemini-3.5-flash-lite`. The backup uses the primary Gemini key unless you set `GEMINI_BACKUP_API_KEY` in the host's secret settings. Both credentials are sent only to Google's Gemini endpoint. Leave both backup settings empty to disable failover. A separate key is optional and does not increase the quota of its project.
+
+After a timeout, connection error, rejected credential, missing model or transient provider error, the server tries the backup once if time and budget remain. Both attempts share the original timeout and count towards the same rolling request limit. HTTP 429 starts a cooldown without a second attempt. The realtime status endpoint reports the number of backup calls as `ai.backupRequests`. When both models are unavailable the original factual fallback still applies.
+
 The default `AI_REQUESTS_PER_MINUTE=5` is a rolling limit per worker for all model features. Two workers can therefore start up to ten requests in a minute. Set the value according to your project's quota. Background commentary and recaps use the first three slots at the default setting, leaving two for questions and chat. Requests above the budget fall back immediately. A restart clears each worker's in-memory limits and cache.
 
 * With `AI_COMMENTARY_MODE=cached`, commentary reuses validated model templates for equivalent delivery outcomes for up to 24 hours. With `AI_COMMENTARY_MODE=per_ball`, each delivery gets its own request when capacity is available. Every line uses the actual batter, bowler and outcome. If generation fails, the initial factual line stays in the feed.
