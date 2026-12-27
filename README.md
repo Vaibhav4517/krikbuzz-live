@@ -1,5 +1,35 @@
 # Krikbuzz Live
 
+[Open the live match](https://krikbuzz-live-71e4.onrender.com/) · [Architecture and data model](ARCHITECTURE.md) · [Walkthrough](docs/WALKTHROUGH.md)
+
+## Test logins
+
+* **Guest** — Open the live link in a private window. Scores, the scorecard, leaderboard and Ask the match work without signing in.
+* **Fan** — Choose **Sign in → Create account**. Use a unique email, a display name and a new password of at least eight characters. Sign out and sign back in with those credentials to test login. Submit a prediction before the displayed over starts. A second pick for the same over is rejected.
+* **Local test account** — On an empty local database, create `fan@example.org` with `password01` to reproduce the contract test fixture. These sample credentials are not provisioned on the public server.
+* **Admin** — On your own local database, run `python -m backend.manage --admin fan@example.org` after creating the test account. Sign in again and open the account menu to simulate a delivery. Admin access on the public service is restricted.
+
+## Feature status
+
+| Area | Verification and limits |
+| --- | --- |
+| Accounts, predictions and chat | Contract tests cover bearer sessions, role checks, duplicate and late picks, scoring, moderation and rate limiting. Tests use isolated data. |
+| Live feed and replay | On 27 Dec, all 50 public-site clients received five consecutive balls in each of two runs. Replay matched stored deliveries and continued in order. Both runs exceeded the one-second maximum for some balls. |
+| AI | The live service returned a model-classified scorecard answer and three highlights. Cached mode reuses validated wording. Provider limits can leave the factual delivery line in place or delay chat moderation. |
+| Redis and storage | The live service reported Redis connected. Two workers, failover and restart recovery were tested separately. The default Blueprint runs one web worker. |
+| Mobile and bonus features | A fresh Chrome session loaded the public site, reloaded the scorecard offline and reconnected. Automated voice and notification checks used simulated browser events. Real microphone access and background delivery depend on device support and permission. |
+
+The free Render worker can sleep when idle, pausing simulation until it wakes. To reproduce the live checks run `python -m tests.load_test https://krikbuzz-live-71e4.onrender.com` from a machine with a synchronized clock. The test measures elapsed time from the server's delivery timestamp to receipt by each client.
+
+## AI usage log
+
+| Tool | Where it was used | Checks |
+| --- | --- | --- |
+| OpenAI Codex | Assisted with the Python API, scoring, WebSocket replay, database and Redis integration, mobile client, deployment, debugging and documentation. | Python contract and recovery tests, JavaScript scoring tests, Chrome checks, Docker restart and public load tests. |
+| Gemini | At runtime, selects commentary wording, classifies supported questions and chat, and ranks innings highlights. | The server validates outputs, calculates figures from stored data, rejects unsupported questions and handles timeouts. Tests include invalid model output and simulated quota errors. |
+
+No provider credentials are needed for the local test suite. See [environment settings](.env.example) and the AI quota section below.
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Vaibhav4517/krikbuzz-live)
 
 The [Render setup steps](docs/DEPLOY.md#render) explain how to connect Atlas and where to enter secrets.
